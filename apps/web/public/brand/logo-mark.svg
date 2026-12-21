@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Ahmerdy Clothing">
+  <rect width="256" height="256" fill="#0E3B2E"/>
+  <path d="M52 226V112a76 76 0 0 1 152 0v114" fill="none" stroke="#B5893C" stroke-width="5"/>
+  <g fill="none" stroke="#FAF6EE" stroke-linecap="square">
+    <path d="M82 196 128 76" stroke-width="7"/>
+    <path d="M128 76 176 196" stroke-width="17"/>
+    <path d="M100 156h58" stroke-width="6"/>
+    <path d="M68 197h30M156 197h38" stroke-width="5"/>
+  </g>
+  <circle cx="128" cy="55" r="5" fill="#B5893C"/>
+</svg>

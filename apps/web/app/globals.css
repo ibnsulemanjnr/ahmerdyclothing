@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+/* Ahmerdy "emerald editorial" theme */
+:root {
+  --primary: #0e3b2e;
+  --accent: #b5893c;
+  --background: #faf6ee;
+  --text: #1d1b16;
+  --muted: #e7dfcf;
+  --border: #e7dfcf;
+  --card: #ffffff;
+  --success: #10b981;
+  --error: #ef4444;
+  --warning: #f59e0b;
+}
+
+@theme {
+  --font-sans: "Jost Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Cormorant Garamond Variable", Georgia, "Times New Roman", serif;
+
+  /* warm neutrals instead of the default cool grays */
+  --color-gray-50: #f8f4eb;
+  --color-gray-100: #f0eadd;
+  --color-gray-200: #e2d9c7;
+  --color-gray-300: #cfc4ad;
+  --color-gray-400: #a39a86;
+  --color-gray-500: #7a7262;
+  --color-gray-600: #5e574a;
+  --color-gray-700: #464137;
+  --color-gray-800: #2e2a23;
+  --color-gray-900: #1d1b16;
+
+  /* crisp, tailored corners */
+  --radius-md: 0.125rem;
+  --radius-lg: 0.125rem;
+  --radius-xl: 0.1875rem;
+  --radius-2xl: 0.25rem;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-accent: var(--accent);
+  --color-background: var(--background);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-success: var(--success);
+  --color-error: var(--error);
+  --color-warning: var(--warning);
+}
+
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--text);
+    font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: 0.005em;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+}
+
+@utility eyebrow {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.35em;
+  color: var(--accent);
+}

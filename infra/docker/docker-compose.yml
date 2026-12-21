@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ahmerdy
+    ports:
+      - "5433:5432"
+    volumes:
+      - ahmerdy_db:/var/lib/postgresql/data
+
+volumes:
+  ahmerdy_db:

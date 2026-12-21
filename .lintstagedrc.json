@@ -1,0 +1,7 @@
+{
+  "apps/web/**/*.{js,jsx,ts,tsx}": [
+    "eslint --config apps/web/eslint.config.mjs --fix",
+    "prettier --write"
+  ],
+  "*.{json,md,css}": ["prettier --write"]
+}

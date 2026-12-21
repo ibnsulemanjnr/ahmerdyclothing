@@ -1,0 +1,558 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------
+// Enums
+// -----------------------------
+enum ProductType {
+  FABRIC
+  READY_MADE
+  CAP
+  SHOE
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LengthUnit {
+  METER
+  YARD
+  PIECE
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum CartStatus {
+  ACTIVE
+  ORDERED
+  ABANDONED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderPaymentMethod {
+  PAYSTACK
+  CASH_ON_DELIVERY
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  PARTIALLY_PAID
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  CASH_ON_DELIVERY
+}
+
+enum PaymentStatus {
+  INITIALIZED
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum WebhookProvider {
+  PAYSTACK
+}
+
+enum AuditEntityType {
+  PRODUCT
+  VARIANT
+  INVENTORY
+  ORDER
+  CATEGORY
+  USER
+  PAYMENT
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  STATUS_CHANGE
+  STOCK_ADJUSTMENT
+}
+
+// -----------------------------
+// Category + Products
+// -----------------------------
+model Category {
+  id        String     @id @default(uuid())
+  name      String     @db.VarChar(120)
+  slug      String     @unique @db.VarChar(140)
+
+  parentId  String?
+  parent    Category?  @relation("CategoryParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryParent")
+
+  products  Product[]  @relation("ProductCategories")
+
+  isActive  Boolean    @default(true)
+  sortOrder Int        @default(0)
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([parentId])
+  @@index([isActive, sortOrder])
+}
+
+model Product {
+  id            String        @id @default(uuid())
+  type          ProductType
+  status        ProductStatus @default(DRAFT)
+
+  title         String        @db.VarChar(180)
+  slug          String        @unique @db.VarChar(200)
+  description   String?
+
+  currency      String        @default("NGN") @db.VarChar(8)
+
+  // ✅ Money uses minor units (kobo). Avoid floats/decimals for currency.
+  basePriceKobo Int?
+
+  attributes    Json?
+  isFeatured    Boolean       @default(false)
+
+  images        ProductImage[]
+  variants      ProductVariant[]
+  categories    Category[]    @relation("ProductCategories")
+
+  orderItems    OrderItem[]
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([type, status])
+  @@index([status, isFeatured])
+}
+
+model ProductImage {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  url       String
+  altText   String? @db.VarChar(160)
+  sortOrder Int     @default(0)
+
+  // Primary image selection (enforced in app logic: only one per product)
+  isPrimary Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([productId, sortOrder])
+  @@index([productId, isPrimary])
+}
+
+model ProductVariant {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  title     String? @db.VarChar(160)
+  sku       String? @unique @db.VarChar(80)
+
+  size      String? @db.VarChar(40)
+  color     String? @db.VarChar(40)
+
+  // FABRIC rules (meter/yard + fractional steps)
+  unit      LengthUnit?
+  minQty    Decimal? @db.Decimal(10, 2)
+  qtyStep   Decimal? @db.Decimal(10, 2)
+
+  // ✅ Money in kobo
+  priceKobo Int
+
+  isActive  Boolean  @default(true)
+
+  inventory Inventory?
+  adjustments InventoryAdjustment[]
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId, isActive])
+  @@index([size, color])
+  @@index([sku])
+}
+
+model Inventory {
+  id         String         @id @default(uuid())
+  variantId  String         @unique
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  // ✅ Use Decimal to support fabric stock (e.g., 25.50 meters)
+  quantity   Decimal        @default(0) @db.Decimal(12, 2)
+  reserved   Decimal        @default(0) @db.Decimal(12, 2)
+
+  lowStockAt Decimal        @default(5) @db.Decimal(12, 2)
+
+  updatedAt  DateTime       @updatedAt
+}
+
+// -----------------------------
+// Auth
+// -----------------------------
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique @db.VarChar(180)
+  // Legacy: password login was removed (Google + email link only). Kept nullable for old rows.
+  passwordHash String?  @db.VarChar(255)
+  fullName     String?  @db.VarChar(120)
+  phone        String?  @db.VarChar(32)
+  avatarUrl    String?  @db.VarChar(500)
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+
+  // Google account subject id ("sub" claim) once the user signs in with Google
+  googleId        String?   @unique @db.VarChar(64)
+  emailVerifiedAt DateTime?
+
+  sessions     Session[]
+
+  // Commerce relations
+  carts        Cart[]
+  orders       Order[]
+  addresses    Address[]
+
+  // Ops/audit
+  inventoryAdjustments InventoryAdjustment[]
+  adminAuditLogs        AdminAuditLog[]
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([role])
+  @@index([createdAt])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // store SHA256 hex of the session token (never store raw token)
+  tokenHash String   @unique @db.VarChar(64)
+
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  ip        String?  @db.VarChar(64)
+  userAgent String?  @db.VarChar(255)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+// Passwordless "magic link" sign-in tokens (used at checkout).
+// Keyed by email because the user may not exist yet.
+model EmailLoginToken {
+  id        String    @id @default(uuid())
+  email     String    @db.VarChar(180)
+
+  // SHA256 hex of the raw token (never store raw token)
+  tokenHash String    @unique @db.VarChar(64)
+  // internal path to return to after sign-in (e.g. /checkout)
+  nextPath  String?   @db.VarChar(300)
+
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  ip        String?   @db.VarChar(64)
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+}
+
+// -----------------------------
+// Address Book
+// -----------------------------
+model Address {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  label        String?  @db.VarChar(60)
+  fullName     String?  @db.VarChar(120)
+  phone        String?  @db.VarChar(32)
+
+  country      String   @default("NG") @db.VarChar(2)
+  state        String?  @db.VarChar(80)
+  city         String?  @db.VarChar(80)
+  addressLine1 String   @db.VarChar(200)
+  addressLine2 String?  @db.VarChar(200)
+  landmark     String?  @db.VarChar(120)
+  postalCode   String?  @db.VarChar(20)
+
+  isDefault    Boolean  @default(false)
+  isActive     Boolean  @default(true)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+}
+
+// -----------------------------
+// Shipping
+// -----------------------------
+model ShippingMethod {
+  id        String   @id @default(uuid())
+  name      String   @db.VarChar(120)
+
+  // flat/city-based/state-based rules
+  rules     Json?
+
+  feeKobo   Int      @default(0)
+  currency  String   @default("NGN") @db.VarChar(8)
+
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+
+  orders    Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+// -----------------------------
+// Cart
+// -----------------------------
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String?
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // supports guest cart + merge on login
+  guestKey  String?    @unique @db.VarChar(80)
+
+  status    CartStatus @default(ACTIVE)
+  currency  String     @default("NGN") @db.VarChar(8)
+
+  items     CartItem[]
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([userId, status])
+  @@index([status, updatedAt])
+}
+
+model CartItem {
+  id        String         @id @default(uuid())
+  cartId    String
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  // ✅ Decimal supports fabric lengths (e.g., 1.50 yards)
+  quantity  Decimal        @default(1) @db.Decimal(12, 2)
+
+  // optional link between related cart lines
+  attachedToCartItemId String?
+  attachedToCartItem   CartItem?  @relation("CartItemAttach", fields: [attachedToCartItemId], references: [id], onDelete: SetNull)
+  attachedItems        CartItem[] @relation("CartItemAttach")
+
+  meta      Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([variantId])
+  @@index([attachedToCartItemId])
+}
+
+// -----------------------------
+// Orders
+// -----------------------------
+model Order {
+  id        String      @id @default(uuid())
+  userId    String?
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  status    OrderStatus @default(PENDING_PAYMENT)
+
+  currency  String      @default("NGN") @db.VarChar(8)
+
+  // ✅ Pay-on-delivery support (trust feature)
+  paymentMethod OrderPaymentMethod @default(PAYSTACK)
+  paymentStatus OrderPaymentStatus @default(UNPAID)
+  amountPaidKobo Int               @default(0)
+
+  subtotalKobo Int @default(0)
+  shippingKobo Int @default(0)
+  totalKobo    Int @default(0)
+
+  // Optional link + snapshot
+  shippingMethodId String?
+  shippingMethod   ShippingMethod? @relation(fields: [shippingMethodId], references: [id], onDelete: SetNull)
+
+  addressSnapshot        Json?
+  shippingMethodSnapshot Json?
+
+  notes     String?   @db.VarChar(500)
+
+  items     OrderItem[]
+  payments  PaymentTransaction[]
+
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([paymentMethod, paymentStatus])
+}
+
+model OrderItem {
+  id        String   @id @default(uuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  // purchase-time snapshots (do not mutate after order)
+  productType ProductType
+  title       String    @db.VarChar(180)
+  sku         String?   @db.VarChar(80)
+
+  // ✅ quantity supports fabric lengths
+  quantity     Decimal @db.Decimal(12, 2)
+
+  unitPriceKobo Int
+  lineTotalKobo Int
+
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([variantId])
+}
+
+// -----------------------------
+// Payments (Paystack + COD tracking)
+// -----------------------------
+model PaymentTransaction {
+  id         String         @id @default(uuid())
+  orderId    String
+  order      Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  provider   PaymentProvider @default(PAYSTACK)
+  status     PaymentStatus   @default(INITIALIZED)
+
+  // Always set a unique reference (Paystack provides; COD can be generated server-side)
+  reference  String          @unique @db.VarChar(120)
+
+  amountKobo Int
+  currency   String          @default("NGN") @db.VarChar(8)
+
+  initializedAt DateTime     @default(now())
+  paidAt        DateTime?
+  failedAt      DateTime?
+
+  rawInitPayload     Json?
+  rawWebhookPayload  Json?
+
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@index([provider, createdAt])
+}
+
+model WebhookEvent {
+  id         String          @id @default(uuid())
+  provider   WebhookProvider @default(PAYSTACK)
+
+  // Store Paystack event ID if present; otherwise deterministic idempotency key
+  eventId    String          @unique @db.VarChar(160)
+
+  reference  String?         @db.VarChar(120)
+  eventType  String?         @db.VarChar(80)
+
+  payload    Json
+  receivedAt DateTime        @default(now())
+
+  @@index([provider, receivedAt])
+  @@index([reference])
+}
+// -----------------------------
+// Inventory Ops Logging (Admin)
+// -----------------------------
+model InventoryAdjustment {
+  id         String         @id @default(uuid())
+  variantId  String
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  // ✅ Decimal to support fabric adjustments (e.g., -2.50 meters)
+  deltaQty   Decimal        @db.Decimal(12, 2)
+
+  reason     String?        @db.VarChar(160)
+
+  actorUserId String?
+  actorUser   User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  createdAt  DateTime       @default(now())
+
+  @@index([variantId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+// -----------------------------
+// Admin Audit Log
+// -----------------------------
+model AdminAuditLog {
+  id          String         @id @default(uuid())
+  actorUserId String
+  actorUser   User           @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  entityType  AuditEntityType
+  entityId    String         @db.VarChar(80)
+  action      AuditAction
+
+  before      Json?
+  after       Json?
+
+  createdAt   DateTime       @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorUserId, createdAt])
+}
