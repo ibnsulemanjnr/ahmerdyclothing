@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomToken } from "@/lib/auth/crypto";
 import { buildGoogleAuthUrl, GOOGLE_STATE_COOKIE, isGoogleConfigured } from "@/lib/auth/google";
 import { safeNextPath } from "@/lib/auth/redirect";
+import { siteUrl } from "@/lib/brand";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
   const next = safeNextPath(req.nextUrl.searchParams.get("next"), "");
 
   if (!isGoogleConfigured()) {
-    const url = new URL("/auth/login", req.url);
+    const url = new URL("/auth/login", siteUrl());
     url.searchParams.set("error", "google_not_configured");
     if (next) url.searchParams.set("next", next);
     return NextResponse.redirect(url);

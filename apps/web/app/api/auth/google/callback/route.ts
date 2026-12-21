@@ -3,11 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { fetchGoogleProfile, GOOGLE_STATE_COOKIE } from "@/lib/auth/google";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { findOrCreateUser, startSession } from "@/lib/auth/signIn";
+import { siteUrl } from "@/lib/brand";
 
 export const runtime = "nodejs";
 
-function fail(req: NextRequest, code: string, next?: string) {
-  const url = new URL("/auth/login", req.url);
+function fail(code: string, next?: string) {
+  const url = new URL("/auth/login", siteUrl());
   url.searchParams.set("error", code);
   if (next) url.searchParams.set("next", next);
   const res = NextResponse.redirect(url);
@@ -27,14 +28,14 @@ export async function GET(req: NextRequest) {
   }
   const next = safeNextPath(saved.next, "");
 
-  if (req.nextUrl.searchParams.get("error")) return fail(req, "google_cancelled", next);
+  if (req.nextUrl.searchParams.get("error")) return fail("google_cancelled", next);
   if (!code || !state || !saved.state || saved.state !== state) {
-    return fail(req, "google_state", next);
+    return fail("google_state", next);
   }
 
   try {
     const profile = await fetchGoogleProfile(code);
-    if (!profile.email_verified) return fail(req, "google_unverified", next);
+    if (!profile.email_verified) return fail("google_unverified", next);
 
     const user = await findOrCreateUser({
       email: profile.email,
@@ -42,15 +43,15 @@ export async function GET(req: NextRequest) {
       fullName: profile.name ?? null,
       avatarUrl: profile.picture ?? null,
     });
-    if (!user.isActive) return fail(req, "account_disabled", next);
+    if (!user.isActive) return fail("account_disabled", next);
 
     const target = next || (user.role === "ADMIN" ? "/admin" : "/");
-    const res = NextResponse.redirect(new URL(target, req.url));
+    const res = NextResponse.redirect(new URL(target, siteUrl()));
     res.cookies.delete(GOOGLE_STATE_COOKIE);
     await startSession(req, res, user.id);
     return res;
   } catch (e) {
     console.error("[auth] google callback failed", e);
-    return fail(req, "google_failed", next);
+    return fail("google_failed", next);
   }
 }
